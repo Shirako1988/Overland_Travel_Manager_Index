@@ -1,0 +1,22 @@
+{
+  "version": "1.2.0",
+  "automatedPassed": 92,
+  "automatedFailed": 0,
+  "independentAllocationCombinations": 512,
+  "browserChecks": [
+    "Je Lager funktionieren Alle und einzelne Verbraucher als Freigabeschalter.",
+    "Wasserfass nur für Abenteurer: Pferd ist gesperrt; Gruppenreichweite berücksichtigt das.",
+    "Manueller Verbrauch blockiert vor Entnahme und nennt Pferd (Wasser).",
+    "Long Rest blockiert dieselbe unzulässige Versorgung ohne Bestandsänderung.",
+    "Nach ausdrücklichem Abwählen der Wasserversorgung des Pferds wird nur 1 gal für den Besitzer entnommen.",
+    "Freigaben und Bestände bleiben nach Neuladen erhalten.",
+    "Gemeinsames Fass 4 gal plus privates Fass für Abenteurer: Auswahl nutzt gemeinsames Fass zuerst.",
+    "Verbrauch verteilt 4 gal an Pferd und 1 gal aus der privaten Reserve an Abenteurer.",
+    "Widerruf stellt Bestände und Tagessperre korrekt zurück.",
+    "Neuer Verbraucher ist in gemeinsamen Lagern frei, in privatem Lager gesperrt.",
+    "390 x 844: lange Namen umbrechen; kein horizontaler Seitenüberlauf.",
+    "Keine ausgewählten Verbraucher sperrt das Lager und wird klar angezeigt.",
+    "JSON-Export und anschließender Import erhalten Reserven und Freigaben.",
+    "Keine JavaScript-Fehler im geprüften Ablauf beobachtet."
+  ]
+}

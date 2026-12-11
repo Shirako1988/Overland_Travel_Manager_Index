@@ -1,7 +1,7 @@
 {
   "file": "index.html",
-  "runAt": "2026-12-11T19:39:29.556Z",
-  "passed": 69,
+  "runAt": "2026-12-11T19:58:26.440Z",
+  "passed": 92,
   "failed": 0,
   "results": [
     {
@@ -118,6 +118,98 @@
     },
     {
       "name": "Forced March bestätigt Bewegung und Erschöpfung nur gewählter Kreaturen",
+      "ok": true
+    },
+    {
+      "name": "Persönliche Rationen versorgen nur den freigegebenen Besitzer",
+      "ok": true
+    },
+    {
+      "name": "Persönliches Wasserfass wird nicht für andere Verbraucher verwendet",
+      "ok": true
+    },
+    {
+      "name": "Bei fehlender Freigabe bleibt der gesamte Verbrauch atomar",
+      "ok": true
+    },
+    {
+      "name": "Automatik schont private Reserven solange gemeinsame Vorräte reichen",
+      "ok": true
+    },
+    {
+      "name": "Gemeinsame Vorräte plus persönliche Reserve reichen unabhängig von der Gruppenreihenfolge",
+      "ok": true
+    },
+    {
+      "name": "Zuteilung löst verkettete Freigaben ohne falschen Mangel",
+      "ok": true
+    },
+    {
+      "name": "Manuelle Entnahmereihenfolge kann eigene Reserve zuerst wählen",
+      "ok": true
+    },
+    {
+      "name": "Manuelle Lagerrouten umgehen keine Verbraucherfreigaben",
+      "ok": true
+    },
+    {
+      "name": "Auch Tierfutter beachtet die Freigabe",
+      "ok": true
+    },
+    {
+      "name": "Hitzebedarf und geteilte Wasserreserven werden korrekt verteilt",
+      "ok": true
+    },
+    {
+      "name": "Explizit leere Freigabe sperrt das Lager für alle",
+      "ok": true
+    },
+    {
+      "name": "Inaktive persönliche Lager werden nicht verwendet",
+      "ok": true
+    },
+    {
+      "name": "Gelöschte Besitzer und neue Verbraucher öffnen Reserven nicht",
+      "ok": true
+    },
+    {
+      "name": "Alte Lager werden ohne Datenverlust für alle freigegeben",
+      "ok": true
+    },
+    {
+      "name": "Speichern und Neuladen erhalten persönliche und gesperrte Lager",
+      "ok": true
+    },
+    {
+      "name": "Import prüft Freigaben und erhält unbekannte Besitzer-IDs sicher",
+      "ok": true
+    },
+    {
+      "name": "Gruppenreichweite überschätzt keine für andere gesperrten Vorräte",
+      "ok": true
+    },
+    {
+      "name": "Reichweite mit Reserven und Hitze entspricht tatsächlich möglicher Versorgung",
+      "ok": true
+    },
+    {
+      "name": "Verbraucher-Schalter sperrt nur den gewählten Verbraucher",
+      "ok": true
+    },
+    {
+      "name": "Alle-Schalter sperrt vollständig und gibt danach einschließlich neuer Verbraucher frei",
+      "ok": true
+    },
+    {
+      "name": "Long Rest verweigert Verbrauch aus nicht freigegebenen Lagern",
+      "ok": true
+    },
+    {
+      "name": "Long Rest versorgt die ausdrücklich ausgewählte Teilgruppe korrekt",
+      "ok": true
+    },
+    {
+      "name": "Zuteilung stimmt für alle 512 Freigabekombinationen mit unabhängiger Suche überein",
       "ok": true
     },
     {

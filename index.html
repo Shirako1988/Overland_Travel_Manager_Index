@@ -228,48 +228,103 @@ const uniqueRouteIds = (ids) => {
     (ids || []).forEach(id => { if (id && !seen.has(id)) { seen.add(id); out.push(id); } });
     return out;
 };
-const calcRouteAvailable = (storages, routeIds, type) => uniqueRouteIds(routeIds).reduce((sum, id) => {
-    const st = (storages || []).find(s => s.id === id);
-    return isStorageValidForResource(st, type) ? sum + getStorageResourceAmount(st, type) : sum;
-}, 0);
-const consumeResourceFromRoute = (newStorages, type, amount, sourceRoutes) => {
-    const eps = 0.001;
-    let remaining = amount;
-    const routeIds = sourceRoutes ? uniqueRouteIds(sourceRoutes[type]) : null;
-    const candidates = routeIds
-        ? routeIds.map(id => newStorages.find(s => s.id === id)).filter(s => isStorageValidForResource(s, type))
-        : getActiveStoragesForResource(newStorages, type);
-    const logs = [];
-    for (const st of candidates) {
-        if (remaining <= eps) break;
-        const available = getStorageResourceAmount(st, type);
-        if (available <= eps) continue;
-        const take = Math.min(available, remaining);
-        setStorageResourceAmount(st, type, available - take);
-        remaining -= take;
-        logs.push(`${RESOURCE_LABELS[type]}: ${fmt(take)}${RESOURCE_UNITS[type]} aus ${st.name || 'Unbenanntes Lager'}.`);
+const normalizeStorageAccess = value => value == null ? null : Array.isArray(value)
+    ? [...new Set(value.filter(id => typeof id === 'string' || typeof id === 'number').map(String))] : [];
+const canStorageSupply = (storage, creatureId) => storage.allowedConsumerIds == null ||
+    normalizeStorageAccess(storage.allowedConsumerIds).includes(String(creatureId));
+const getStorageAccessLabel = (storage, creatures) => {
+    if (storage.allowedConsumerIds == null) return 'Für alle freigegeben';
+    const names = creatures.filter(c => canStorageSupply(storage, c.id)).map(c => c.name || 'Unbenannt');
+    return names.length ? `Reserviert für: ${names.join(', ')}` : 'Für keinen vorhandenen Verbraucher freigegeben';
+};
+const getSupplyCandidates = (storages, type, routeIds = null) => {
+    const candidates = routeIds === null
+        ? getActiveStoragesForResource(storages, type).slice().sort((a, b) => Number(a.allowedConsumerIds != null) - Number(b.allowedConsumerIds != null))
+        : uniqueRouteIds(routeIds).map(id => (storages || []).find(s => s.id === id));
+    return candidates.filter(s => isStorageValidForResource(s, type) && getStorageResourceAmount(s, type) > 0);
+};
+// Bipartite flow allows restricted and shared stores to be combined without
+// consuming another creature's reserve or stranding usable supplies by roster order.
+const planResourceSupply = ({ creatures, storages, selections, type, isHot = false, routeIds = null, days = 1 }) => {
+    const eps = 1e-8;
+    const demands = (creatures || []).map(c => ({ creature: c, amount: selections?.[c.id]?.[type === 'water' ? 'water' : 'food'] ? getCreatureReq(c, isHot)[type] * days : 0 })).filter(d => d.amount > eps);
+    const candidates = getSupplyCandidates(storages, type, routeIds).filter(s => demands.some(d => canStorageSupply(s, d.creature.id)));
+    const source = 0, firstConsumer = 1 + candidates.length, sink = firstConsumer + demands.length;
+    const graph = Array.from({ length: sink + 1 }, () => []);
+    const addEdge = (from, to, capacity) => {
+        const forward = { to, reverse: graph[to].length, capacity, initial: capacity };
+        const backward = { to: from, reverse: graph[from].length, capacity: 0, initial: 0 };
+        graph[from].push(forward); graph[to].push(backward);
+        return forward;
+    };
+    const links = [];
+    candidates.forEach((storage, i) => {
+        addEdge(source, i + 1, getStorageResourceAmount(storage, type));
+        demands.forEach((d, j) => {
+            if (canStorageSupply(storage, d.creature.id)) links.push({ storage, creature: d.creature, edge: addEdge(i + 1, firstConsumer + j, d.amount) });
+        });
+    });
+    const demandEdges = demands.map((d, j) => addEdge(firstConsumer + j, sink, d.amount));
+    while (true) {
+        const previous = Array(sink + 1).fill(null), queue = [source]; previous[source] = true;
+        for (let q = 0; q < queue.length && !previous[sink]; q++) {
+            const from = queue[q];
+            graph[from].forEach((edge, index) => {
+                if (edge.capacity > eps && !previous[edge.to]) { previous[edge.to] = { from, index }; queue.push(edge.to); }
+            });
+        }
+        if (!previous[sink]) break;
+        let amount = Infinity;
+        for (let to = sink; to !== source; to = previous[to].from) { const step = previous[to]; amount = Math.min(amount, graph[step.from][step.index].capacity); }
+        for (let to = sink; to !== source; to = previous[to].from) {
+            const step = previous[to], edge = graph[step.from][step.index];
+            edge.capacity -= amount; graph[to][edge.reverse].capacity += amount;
+        }
     }
-    return { remaining: Math.max(0, remaining), logs };
+    const need = demands.reduce((sum, d) => sum + d.amount, 0);
+    const shortages = demands.map((d, j) => ({ id: d.creature.id, name: d.creature.name || 'Unbenannt', type, missing: demandEdges[j].capacity })).filter(d => d.missing > eps);
+    const allocations = links.map(link => ({ storageId: link.storage.id, creatureId: link.creature.id, creatureName: link.creature.name || 'Unbenannt', amount: link.edge.initial - link.edge.capacity })).filter(a => a.amount > eps);
+    return { ok: !shortages.length, need, supplied: need - shortages.reduce((sum, d) => sum + d.missing, 0), shortages, allocations };
+};
+const planRationSupply = ({ creatures, storages, selections, isHot = false, sourceRoutes = null }) => {
+    const plans = Object.fromEntries(['food', 'feed', 'water'].map(type => [type, planResourceSupply({ creatures, storages, selections, isHot, type, routeIds: sourceRoutes ? sourceRoutes[type] || [] : null })]));
+    const shortages = Object.values(plans).flatMap(p => p.shortages);
+    return { ok: !shortages.length, plans, shortages,
+        need: Object.fromEntries(Object.entries(plans).map(([type, p]) => [type, p.need])),
+        available: Object.fromEntries(Object.entries(plans).map(([type, p]) => [type, p.supplied])) };
+};
+const supplyShortageMessage = shortages => 'Nicht genug freigegebene Vorräte für ' + shortages.map(d => `${d.name} (${RESOURCE_LABELS[d.type]})`).join(', ') + '. Lagerfreigaben prüfen, weitere Lager wählen oder die betroffenen Verbraucher abwählen.';
+const getSupplyDays = (creatures, storages, type, isHot) => {
+    const selections = Object.fromEntries(creatures.map(c => [c.id, { food: true, water: true }]));
+    const need = calcRationTotals(creatures, selections, isHot)[type];
+    if (need <= 0) return null;
+    let low = 0, high = getSupplyCandidates(storages, type).reduce((sum, s) => sum + getStorageResourceAmount(s, type), 0) / need;
+    if (planResourceSupply({ creatures, storages, selections, type, isHot, days: high }).ok) return high;
+    for (let i = 0; i < 24; i++) {
+        const middle = (low + high) / 2;
+        if (planResourceSupply({ creatures, storages, selections, type, isHot, days: middle }).ok) low = middle;
+        else high = middle;
+    }
+    return low < 1e-6 ? 0 : low;
 };
 const applyDailyRationConsumption = ({ creatures, storages, selections, isHot = false, sourceRoutes = null }) => {
-    const need = calcRationTotals(creatures, selections, isHot);
-    const stored = calcTotalStored(storages);
-    const eps = 0.001;
-    const routeMode = !!sourceRoutes;
-    const available = routeMode ? {
-        food: calcRouteAvailable(storages, sourceRoutes.food, 'food'),
-        feed: calcRouteAvailable(storages, sourceRoutes.feed, 'feed'),
-        water: calcRouteAvailable(storages, sourceRoutes.water, 'water')
-    } : stored;
-    if (need.food > available.food + eps || need.feed > available.feed + eps || need.water > available.water + eps) {
-        return { ok: false, reason: routeMode ? 'Die ausgewählten Lager decken den Verbrauch nicht vollständig.' : 'Nicht genug Vorräte für die gewählte Versorgung.', need, stored, available };
-    }
+    const supply = planRationSupply({ creatures, storages, selections, isHot, sourceRoutes });
+    const { need, available } = supply, stored = calcTotalStored(storages);
+    if (!supply.ok) return { ok: false, reason: supplyShortageMessage(supply.shortages), need, stored, available, shortages: supply.shortages };
     const newStorages = (storages || []).map(s => ({ ...s }));
     const storageLogs = [];
-    const f = consumeResourceFromRoute(newStorages, 'food', need.food, sourceRoutes); storageLogs.push(...f.logs);
-    const fe = consumeResourceFromRoute(newStorages, 'feed', need.feed, sourceRoutes); storageLogs.push(...fe.logs);
-    const w = consumeResourceFromRoute(newStorages, 'water', need.water, sourceRoutes); storageLogs.push(...w.logs);
-    if (f.remaining > eps || fe.remaining > eps || w.remaining > eps) return { ok: false, reason: 'Die gewählten Lager konnten nicht korrekt verbraucht werden.', need, stored, available };
+    for (const [type, plan] of Object.entries(supply.plans)) {
+        const withdrawals = new Map();
+        plan.allocations.forEach(a => {
+            const withdrawal = withdrawals.get(a.storageId) || { amount: 0, names: new Set() };
+            withdrawal.amount += a.amount; withdrawal.names.add(a.creatureName); withdrawals.set(a.storageId, withdrawal);
+        });
+        withdrawals.forEach((withdrawal, id) => {
+            const storage = newStorages.find(s => s.id === id);
+            setStorageResourceAmount(storage, type, getStorageResourceAmount(storage, type) - withdrawal.amount);
+            storageLogs.push(`${RESOURCE_LABELS[type]}: ${fmt(withdrawal.amount)}${RESOURCE_UNITS[type]} aus ${storage.name || 'Unbenanntes Lager'} für ${[...withdrawal.names].join(', ')}.`);
+        });
+    }
     const logs = [];
     const newCreatures = (creatures || []).map(raw => {
         const c = normalizeCreature(raw);
@@ -1040,18 +1095,23 @@ const ResourceManager = ({ creatures, setCreatures, storages, setStorages, resou
     const addC = () => setCreatures(p => [...p, { id: generateId(), name: 'Neuer Charakter', size: 'Medium', usesFeed: false, conMod: 0, daysWithoutFood: 0, exhaustion: emptyExhaustion() }]);
     const updC = (id, f, v) => setCreatures(p => p.map(c => c.id === id ? { ...c, [f]: v } : c));
     const remC = (id) => triggerModal('confirm', 'Löschen', 'Eintrag wirklich löschen?', () => setCreatures(p => p.filter(c => c.id !== id)));
-    const addS = () => setStorages(p => [...p, { id: generateId(), name: 'Neues Lager', isActive: true, storageType: 'food_feed', maxCapacity: 100, maxCapacityFoodFeed: 100, maxCapacityWater: 60, food: 0, water: 0, feed: 0 }]);
+    const addS = () => setStorages(p => [...p, { id: generateId(), name: 'Neues Lager', isActive: true, storageType: 'food_feed', maxCapacity: 100, maxCapacityFoodFeed: 100, maxCapacityWater: 60, food: 0, water: 0, feed: 0, allowedConsumerIds: null }]);
     const updS = (id, f, v) => setStorages(p => p.map(s => s.id === id ? { ...s, [f]: v } : s));
+    const toggleStorageConsumer = (storageId, creatureId) => setStorages(prev => prev.map(storage => {
+        if (storage.id !== storageId) return storage;
+        const ids = storage.allowedConsumerIds == null ? creatures.map(c => String(c.id)) : normalizeStorageAccess(storage.allowedConsumerIds);
+        const id = String(creatureId);
+        return { ...storage, allowedConsumerIds: ids.includes(id) ? ids.filter(existing => existing !== id) : [...ids, id] };
+    }));
     const remS = (id) => triggerModal('confirm', 'Lager löschen', 'Wirklich löschen?', () => setStorages(p => p.filter(s => s.id !== id)));
     const getReq = (c) => getCreatureReq(c, isHot);
     const totalNeeds = useMemo(() => creatures.reduce((a, c) => { const r = getReq(c); return { food: a.food + r.food, water: a.water + r.water, feed: a.feed + r.feed }; }, { food: 0, water: 0, feed: 0 }), [creatures, isHot]);
     const totalStored = useMemo(() => calcTotalStored(storages), [storages]);
     const supplyDays = useMemo(() => {
-        const dayValue = (stored, need) => need > 0 ? stored / need : null;
-        const values = { food: dayValue(totalStored.food, totalNeeds.food), feed: dayValue(totalStored.feed, totalNeeds.feed), water: dayValue(totalStored.water, totalNeeds.water) };
+        const values = Object.fromEntries(['food', 'feed', 'water'].map(type => [type, getSupplyDays(creatures, storages, type, isHot)]));
         const relevant = Object.values(values).filter(v => v !== null);
         return { ...values, limiting: relevant.length ? Math.min(...relevant) : null };
-    }, [totalStored, totalNeeds]);
+    }, [storages, creatures, isHot]);
     const fmtSupplyDays = (days) => days === null ? '—' : days < 10 ? days.toFixed(1) : Math.floor(days).toString();
     const supplyDaysClass = (days) => days === null ? 'text-muted' : days < 1 ? 'text-bad' : days < 3 ? 'text-amber-400' : 'text-good';
     const closeRat = () => setRat({ isOpen: false, step: 'select', selections: {}, sourceRoutes: { food: [], feed: [], water: [] } });
@@ -1060,27 +1120,23 @@ const ResourceManager = ({ creatures, setCreatures, storages, setStorages, resou
         return { food: 0, feed: 0, water: 0 }; return creatures.reduce((a, c) => { const s = rat.selections[c.id]; if (!s)
         return a; const r = getReq(c); return { food: a.food + (s.food ? r.food : 0), feed: a.feed + (s.food ? r.feed : 0), water: a.water + (s.water ? r.water : 0) }; }, { food: 0, feed: 0, water: 0 }); }, [rat, creatures, isHot]);
     const togSel = (cid, type) => setRat(p => ({ ...p, selections: { ...p.selections, [cid]: { ...p.selections[cid], [type]: !p.selections[cid][type] } } }));
+    const rationSupply = useMemo(() => planRationSupply({ creatures, storages, selections: rat.selections, isHot }), [creatures, storages, rat.selections, isHot]);
+    const routeSupply = useMemo(() => planRationSupply({ creatures, storages, selections: rat.selections, isHot, sourceRoutes: rat.sourceRoutes }), [creatures, storages, rat.selections, rat.sourceRoutes, isHot]);
     const routeNeed = (type) => ratTotals[type] || 0;
     const routeIds = (type) => rat.sourceRoutes?.[type] || [];
-    const sourceOptions = (type) => getActiveStoragesForResource(storages, type).filter(s => getStorageResourceAmount(s, type) > 0.001);
-    const routeCoverage = (type, ids = routeIds(type)) => calcRouteAvailable(storages, ids, type);
+    const sourceOptions = (type) => getSupplyCandidates(storages, type).filter(s => creatures.some(c => rat.selections[c.id]?.[type === 'water' ? 'water' : 'food'] && getCreatureReq(c, isHot)[type] > 0 && canStorageSupply(s, c.id)));
+    const routeCoverage = type => routeSupply.plans[type].supplied;
     const buildAutoRoute = (type, need) => {
         if (need <= 0.001) return [];
         const route = [];
-        let covered = 0;
-        for (const st of sourceOptions(type)) {
-            if (covered >= need - 0.001) break;
-            route.push(st.id);
-            covered += getStorageResourceAmount(st, type);
+        for (const storage of sourceOptions(type)) {
+            route.push(storage.id);
+            if (planResourceSupply({ creatures, storages, selections: rat.selections, isHot, type, routeIds: route }).ok) break;
         }
         return route;
     };
     const goSourceStep = () => {
-        const eps = 0.001;
-        if (ratTotals.food > totalStored.food + eps || ratTotals.feed > totalStored.feed + eps || ratTotals.water > totalStored.water + eps) {
-            triggerModal('alert', 'Nicht genug Vorräte', 'Die aktiven Lager enthalten nicht genug Vorräte für diese Auswahl.');
-            return;
-        }
+        if (!rationSupply.ok) return triggerModal('alert', 'Versorgung nicht möglich', supplyShortageMessage(rationSupply.shortages));
         setRat(p => ({ ...p, step: 'sources', sourceRoutes: {
             food: buildAutoRoute('food', ratTotals.food),
             feed: buildAutoRoute('feed', ratTotals.feed),
@@ -1099,7 +1155,7 @@ const ResourceManager = ({ creatures, setCreatures, storages, setStorages, resou
         [current[index], current[target]] = [current[target], current[index]];
         return { ...p, sourceRoutes: { ...(p.sourceRoutes || {}), [type]: current } };
     });
-    const sourceRoutesReady = ['food', 'feed', 'water'].every(type => routeCoverage(type) + 0.001 >= routeNeed(type));
+    const sourceRoutesReady = routeSupply.ok;
     const sourceRoutePanel = (type, label, unit) => {
         const need = routeNeed(type);
         const options = sourceOptions(type);
@@ -1120,8 +1176,8 @@ const ResourceManager = ({ creatures, setCreatures, storages, setStorages, resou
                         React.createElement("div", { className: "flex justify-between gap-2" },
                             React.createElement("span", { className: "font-semibold truncate" }, active ? `${idx + 1}. ${st.name || 'Unbenannt'}` : st.name || 'Unbenannt'),
                             React.createElement("span", { className: active ? 'text-accent font-bold' : 'text-muted' }, active ? '✓' : '+')),
-                        React.createElement("div", { className: "text-[11px] text-muted" }, `${fmt(getStorageResourceAmount(st, type))}${unit} verfügbar`));
-                }) : React.createElement("div", { className: "col-span-2 text-sm text-bad bg-bad/10 border border-bad/30 rounded p-2" }, "Kein passendes aktives Lager mit Vorrat.")),
+                        React.createElement("div", { className: "text-[11px] text-muted" }, `${fmt(getStorageResourceAmount(st, type))}${unit} · ${getStorageAccessLabel(st, creatures)}`));
+                }) : React.createElement("div", { className: "col-span-2 text-sm text-bad bg-bad/10 border border-bad/30 rounded p-2" }, "Kein passendes aktives Lager mit freigegebenem Vorrat.")),
                 React.createElement("div", { className: "space-y-1" },
                     React.createElement("div", { className: "text-[10px] text-muted uppercase tracking-wide" }, "Entnahme-Reihenfolge"),
                     selected.length ? selected.map((id, idx) => {
@@ -1130,7 +1186,7 @@ const ResourceManager = ({ creatures, setCreatures, storages, setStorages, resou
                             React.createElement(MoveButtons, { index: idx, length: selected.length, onMove: d => moveRouteStore(type, idx, d) }),
                             React.createElement("div", { className: "flex-grow min-w-0" },
                                 React.createElement("div", { className: "text-sm font-semibold text-white truncate" }, `${idx + 1}. ${st?.name || 'Gelöschtes Lager'}`),
-                                React.createElement("div", { className: "text-[11px] text-muted" }, `${fmt(getStorageResourceAmount(st, type))}${unit} verfügbar`)),
+                                React.createElement("div", { className: "text-[11px] text-muted" }, `${fmt(getStorageResourceAmount(st, type))}${unit} · ${getStorageAccessLabel(st, creatures)}`)),
                             React.createElement("button", { onClick: () => toggleRouteStore(type, id), className: "text-muted hover:text-bad px-2" }, "×"));
                     }) : React.createElement("div", { className: "text-sm text-muted italic" }, "Noch kein Lager ausgewählt."))));
     };
@@ -1163,7 +1219,7 @@ const ResourceManager = ({ creatures, setCreatures, storages, setStorages, resou
             }))));
     const rationSourceContent = () => React.createElement("div", { className: "overflow-y-auto flex-grow mb-4 space-y-3 pr-1" },
         React.createElement("div", { className: "text-sm text-muted bg-glass border border-border-color rounded-lg p-3" },
-            "Wähle pro Vorratsart die Lager in der gewünschten Entnahme-Reihenfolge. Die App leert zuerst Lager 1, dann Lager 2, usw."),
+            "Wähle pro Vorratsart die Lager in der gewünschten Entnahme-Reihenfolge. Die Reihenfolge priorisiert die Lager; Verbraucherfreigaben werden immer eingehalten."),
         sourceRoutePanel('food', 'Rationen', ' Rationen'),
         sourceRoutePanel('feed', 'Futter', ' Unit'),
         sourceRoutePanel('water', 'Wasser', 'gal'));
@@ -1228,13 +1284,15 @@ const ResourceManager = ({ creatures, setCreatures, storages, setStorages, resou
                         React.createElement("div", { className: "text-xs text-muted" }, "Wasser"),
                         React.createElement("div", { className: `${ratTotals.water > totalStored.water ? 'text-bad' : 'text-white'} font-bold` }, ratTotals.water.toFixed(1), "/", totalStored.water.toFixed(1)))),
                 rat.step === 'sources' ? rationSourceContent() : rationSelectionContent(),
+                !rationSupply.ok && React.createElement('div', { role: 'alert', className: 'mb-3 p-2 rounded bg-bad/10 text-bad text-sm' }, supplyShortageMessage(rationSupply.shortages)),
+                rat.step === 'sources' && !routeSupply.ok && React.createElement('div', { role: 'alert', className: 'mb-3 p-2 rounded bg-bad/10 text-bad text-sm' }, supplyShortageMessage(routeSupply.shortages)),
                 rat.step === 'sources'
                     ? React.createElement("div", { className: "flex gap-2" },
                         React.createElement("button", { onClick: confirmCon, disabled: !sourceRoutesReady, className: "flex-1 bg-gradient-to-r from-orange-500 to-red-500 text-white font-bold py-3 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed" }, "Verbrauch bestätigen"),
                         React.createElement("button", { onClick: () => setRat(p => ({ ...p, step: 'select' })), className: "px-4 py-3 border border-border-color rounded-lg text-muted hover:bg-glass" }, "Zurück"),
                         React.createElement("button", { onClick: closeRat, className: "px-4 py-3 border border-border-color rounded-lg text-muted hover:bg-glass" }, "Abbrechen"))
                     : React.createElement("div", { className: "flex gap-2" },
-                        React.createElement("button", { onClick: goSourceStep, disabled: ratTotals.food > totalStored.food + 0.001 || ratTotals.feed > totalStored.feed + 0.001 || ratTotals.water > totalStored.water + 0.001, className: "flex-1 bg-gradient-to-r from-orange-500 to-red-500 text-white font-bold py-3 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed" }, "Weiter: Lager wählen"),
+                        React.createElement("button", { onClick: goSourceStep, disabled: !rationSupply.ok, className: "flex-1 bg-gradient-to-r from-orange-500 to-red-500 text-white font-bold py-3 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed" }, "Weiter: Lager wählen"),
                         React.createElement("button", { onClick: closeRat, className: "px-4 py-3 border border-border-color rounded-lg text-muted hover:bg-glass" }, "Abbrechen"))))),
         fs.step !== 'idle' && (React.createElement("div", { className: "fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" },
             React.createElement("div", { className: "bg-card border border-border-color rounded-xl shadow-2xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto" },
@@ -1373,11 +1431,12 @@ const ResourceManager = ({ creatures, setCreatures, storages, setStorages, resou
                 React.createElement("div", { className: "flex gap-2" },
                     React.createElement("button", { onClick: startFor, className: "text-xs bg-green-700 text-white px-2 py-1 rounded" }, "\uD83C\uDF3F Suchen"),
                     React.createElement("button", { onClick: addS, className: "text-xs bg-glass px-2 py-1 rounded border" }, "+ Lager"))),
+            React.createElement('p', { className: 'text-xs text-muted mb-3' }, 'Wähle je Lager, wer daraus versorgt werden darf. Die Automatik nutzt gemeinsame Vorräte zuerst, dann freigegebene Reserven. Alle gilt auch für neue Verbraucher.'),
             React.createElement("div", { className: "space-y-3" }, storages.map((s, idx) => {
                 const currentCapacity = getStorageCapacity(s);
                 const cl = s.storageType === 'water' ? s.water : (rationsToFoodLb(s.food) + (s.feed || 0) * FEED_WEIGHT_LB);
                 const full = cl >= currentCapacity;
-                return (React.createElement("div", { key: s.id, className: `bg-glass p-3 rounded-lg border ${!s.isActive ? 'opacity-50 grayscale' : ''}` },
+                return (React.createElement("div", { key: s.id, role: 'group', 'aria-label': `Lager ${s.name || 'Unbenannt'}`, className: `bg-glass p-3 rounded-lg border ${!s.isActive ? 'opacity-50 grayscale' : ''}` },
                     React.createElement("div", { className: "flex justify-between items-center mb-2" },
                         React.createElement("div", { className: "flex items-center gap-2 flex-grow" },
                             React.createElement(MoveButtons, { index: idx, length: storages.length, onMove: d => setStorages(prev => moveItem(prev, idx, d)) }),
@@ -1393,6 +1452,11 @@ const ResourceManager = ({ creatures, setCreatures, storages, setStorages, resou
                             React.createElement("input", { type: "number", step: "1", value: currentCapacity, onChange: e => capacityChange(s.id, e.target.value), className: "w-10 bg-transparent text-white text-right" }),
                             " ",
                             s.storageType === 'water' ? 'gal' : 'lb Kap.')),
+                    React.createElement('div', { role: 'group', 'aria-label': `Lagerfreigaben ${s.name || 'Unbenannt'}`, className: 'flex flex-wrap items-center gap-1.5 my-2' },
+                        React.createElement('span', { className: 'text-xs text-muted mr-1' }, 'Freigegeben für:'),
+                        React.createElement('button', { type: 'button', 'aria-pressed': s.allowedConsumerIds == null, onClick: () => updS(s.id, 'allowedConsumerIds', s.allowedConsumerIds == null ? [] : null), title: 'Alle aktuellen und künftigen Verbraucher', className: `px-2 py-1 rounded border text-xs ${s.allowedConsumerIds == null ? 'text-good border-good/40 bg-good/10' : 'text-muted border-border-color bg-input-bg'}` }, 'Alle'),
+                        creatures.map(c => React.createElement('button', { key: c.id, type: 'button', 'aria-pressed': canStorageSupply(s, c.id), onClick: () => toggleStorageConsumer(s.id, c.id), title: `${c.name || 'Unbenannt'} aus diesem Lager versorgen`, className: `max-w-full break-words px-2 py-1 rounded border text-xs ${canStorageSupply(s, c.id) ? 'text-good border-good/40 bg-good/10' : 'text-muted border-border-color bg-input-bg'}` }, c.name || 'Unbenannt'))),
+                    s.allowedConsumerIds != null && React.createElement('p', { className: 'text-xs text-muted mb-2' }, getStorageAccessLabel(s, creatures)),
                     React.createElement("div", { className: "w-full bg-input-bg h-1 rounded-full overflow-hidden mb-3" },
                         React.createElement("div", { className: `h-full ${full ? 'bg-bad' : 'bg-good'}`, style: { width: `${Math.min(100, (cl / Math.max(0.001, currentCapacity)) * 100)}%` } })),
                     React.createElement("div", { className: "grid grid-cols-2 gap-2" }, s.storageType === 'food_feed' ? (React.createElement(React.Fragment, null,
@@ -1574,7 +1638,8 @@ const DayCloseModal = ({ state, setState, creatures, storages, isHot, alreadyCon
     const selections = state.selections || {};
     const totals = alreadyConsumed ? { food: 0, feed: 0, water: 0 } : calcRationTotals(creatures, selections, isHot);
     const stored = calcTotalStored(storages);
-    const shortage = totals.food > stored.food + 0.001 || totals.feed > stored.feed + 0.001 || totals.water > stored.water + 0.001;
+    const supply = planRationSupply({ creatures, storages, selections: alreadyConsumed ? {} : selections, isHot });
+    const shortage = !supply.ok;
     const toggle = (cid, type) => setState(prev => ({ ...prev, selections: { ...prev.selections, [cid]: { ...prev.selections[cid], [type]: !prev.selections[cid][type] } } }));
     return e('div', { className: 'fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4' },
         e('div', { className: 'bg-card border border-border-color rounded-xl shadow-2xl max-w-3xl w-full p-6 max-h-[90vh] flex flex-col' },
@@ -1587,7 +1652,7 @@ const DayCloseModal = ({ state, setState, creatures, storages, isHot, alreadyCon
                 e('div', null, e('div', { className: 'text-xs text-muted' }, 'Rationen'), e('div', { className: `${totals.food > stored.food ? 'text-bad' : 'text-white'} font-bold` }, fmt(totals.food), '/', fmt(stored.food))),
                 e('div', null, e('div', { className: 'text-xs text-muted' }, 'Futter'), e('div', { className: `${totals.feed > stored.feed ? 'text-bad' : 'text-white'} font-bold` }, fmt(totals.feed), '/', fmt(stored.feed))),
                 e('div', null, e('div', { className: 'text-xs text-muted' }, 'Wasser'), e('div', { className: `${totals.water > stored.water ? 'text-bad' : 'text-white'} font-bold` }, fmt(totals.water), '/', fmt(stored.water)))) ,
-            shortage && e('div', { className: 'mb-3 p-2 rounded bg-bad/20 border border-bad/40 text-bad text-sm' }, 'Nicht genug Vorräte. Wähle einzelne Verbraucher ab oder fülle Vorräte auf.'),
+            shortage && e('div', { className: 'mb-3 p-2 rounded bg-bad/20 border border-bad/40 text-bad text-sm' }, supplyShortageMessage(supply.shortages)),
             !alreadyConsumed && e('div', { className: 'overflow-y-auto border border-border-color rounded-lg divide-y divide-border-color mb-4' },
                 (creatures || []).map(raw => { const c = normalizeCreature(raw); const r = getCreatureReq(c, isHot); const s = selections[c.id] || { food: false, water: false }; return e('div', { key: c.id, className: 'grid grid-cols-[1fr,100px,100px] gap-2 items-center p-3 hover:bg-white/5' },
                     e('div', { className: 'min-w-0' }, e('div', { className: 'font-bold text-white truncate' }, c.name || 'Unbenannt'), e(ExhaustionBadges, { creature: c, compact: true })),
@@ -1606,7 +1671,7 @@ const SAVE_INDEX_KEY = 'enc_saves_index';
 const SAVE_DATA_PREFIX = 'enc_save_';
 const ACTIVE_SAVE_KEY = 'enc_active_save';
 const DRAFT_SAVE_KEY = 'enc_autosave_draft';
-const SAVE_SCHEMA_VERSION = 5;
+const SAVE_SCHEMA_VERSION = 6;
 const DEFAULT_GAME_STATE = {
     settings: { terrain: 'road', pace: 'normal', vehicle: 'no', travelLighting: 'bright', longRestHours: 8, watchCount: 3, lightHoursOverride: null, watches: [
         { durationHours: 3, hasLight: false, lighting: 'darkness', members: [{ name: '', vision: 'none', pp: 12 }] },
@@ -1659,6 +1724,7 @@ const validateImportedState = data => {
     if (data.schemaVersion > SAVE_SCHEMA_VERSION) fail('Dieser Spielstand stammt aus einer neueren App-Version.');
     for (const key of ['settings', 'journey', 'resourceSettings', 'matrix']) if (key in data && !object(data[key])) fail(`${key}: Objekt erwartet.`);
     for (const key of ['party', 'creatures', 'storages']) if (key in data && (!Array.isArray(data[key]) || data[key].some(item => !object(item)))) fail(`${key}: Liste mit gültigen Einträgen erwartet.`);
+    for (const storage of data.storages || []) if (storage.allowedConsumerIds != null && (!Array.isArray(storage.allowedConsumerIds) || storage.allowedConsumerIds.some(id => typeof id !== 'string' && typeof id !== 'number'))) fail('Ungültige Lagerfreigaben.');
     if (data.settings?.terrain && !(data.settings.terrain in TERRAIN_MAP)) fail('Unbekanntes Gelände.');
     if (data.settings?.watches !== undefined && (!Array.isArray(data.settings.watches) || data.settings.watches.some(w => !object(w) || (w.members !== undefined && (!Array.isArray(w.members) || w.members.some(m => !object(m))))))) fail('Ungültige Nachtwachen.');
     for (const [key, val] of Object.entries(data.journey || {})) if (['totalDistance', 'traveledDistance', 'baseSpeed', 'day', 'hoursTraveledToday', 'encounterIntervalMiles', 'encounterDistanceMiles'].includes(key) && (!Number.isFinite(Number(val)) || Number(val) < 0)) fail(`Ungültiger Reisewert: ${key}.`);
@@ -1691,6 +1757,7 @@ const normalizeStorages = (storages) => {
             id: s.id || generateId(),
             name: s.name || `Lager ${idx + 1}`,
             isActive: s.isActive !== false,
+            allowedConsumerIds: normalizeStorageAccess(s.allowedConsumerIds),
             storageType,
             maxCapacity: activeCap,
             maxCapacityFoodFeed: foodCap,
