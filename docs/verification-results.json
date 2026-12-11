@@ -1,0 +1,284 @@
+{
+  "file": "index.html",
+  "runAt": "2026-12-11T19:39:29.556Z",
+  "passed": 69,
+  "failed": 0,
+  "results": [
+    {
+      "name": "Start und vier Hauptbereiche rendern",
+      "ok": true
+    },
+    {
+      "name": "Normales Tempo 30 ft = 3 mph",
+      "ok": true
+    },
+    {
+      "name": "Normale Tagesstrecke = 24 Meilen",
+      "ok": true
+    },
+    {
+      "name": "Kurze Reise bleibt exakt am Ziel stehen",
+      "ok": true
+    },
+    {
+      "name": "Speed 0 verhindert Bewegung",
+      "ok": true
+    },
+    {
+      "name": "Tagesabschluss: Nahrung Futter Wasser und Tag konsistent",
+      "ok": true
+    },
+    {
+      "name": "Versorgung bei Mangel ist atomar",
+      "ok": true
+    },
+    {
+      "name": "Hitze verdoppelt Wasserbedarf",
+      "ok": true
+    },
+    {
+      "name": "Inaktive Lager werden nicht verbraucht",
+      "ok": true
+    },
+    {
+      "name": "Gezielte Verbrauchsrouten beachten Reihenfolge und doppelte IDs",
+      "ok": true
+    },
+    {
+      "name": "Ohne Versorgung steigt Wassermangel-Erschöpfung",
+      "ok": true
+    },
+    {
+      "name": "Erschöpfung steigt nicht über 6",
+      "ok": true
+    },
+    {
+      "name": "Wachschichten werden an Restdauer abgeschnitten",
+      "ok": true
+    },
+    {
+      "name": "Unbewachte Restzeit wird erfasst",
+      "ok": true
+    },
+    {
+      "name": "Keine Nachtwachen = gesamte Rast unbewacht",
+      "ok": true
+    },
+    {
+      "name": "Gewichtete Nachtauswahl erreicht unbewachte Zeit",
+      "ok": true
+    },
+    {
+      "name": "Darkvision Lichtmodifikatoren",
+      "ok": true
+    },
+    {
+      "name": "Alte numerische Erschöpfung bleibt beim Laden erhalten",
+      "ok": true
+    },
+    {
+      "name": "Legacy-Lagerkapazität bleibt erhalten",
+      "ok": true
+    },
+    {
+      "name": "Reststunden dürfen Forced March nicht umgehen",
+      "ok": true
+    },
+    {
+      "name": "Neue Strecke erhält Tag Stunden und Restmeilen",
+      "ok": true
+    },
+    {
+      "name": "Ungespeicherter Entwurf überlebt Neuladen",
+      "ok": true
+    },
+    {
+      "name": "Beschädigter Speicherindex führt nicht zum Absturz",
+      "ok": true
+    },
+    {
+      "name": "Teilweise Matrix wird sicher ergänzt",
+      "ok": true
+    },
+    {
+      "name": "Ungültige Kreaturenstruktur wird beim Laden abgefangen",
+      "ok": true
+    },
+    {
+      "name": "Speicherfehler zeigt Hinweis statt Absturz",
+      "ok": true
+    },
+    {
+      "name": "Angefangene Forced-March-Stunde am Ziel braucht keinen vorzeitigen Save",
+      "ok": true
+    },
+    {
+      "name": "Vollständige Forced-March-Stunde DC11; Abbruch bucht nichts",
+      "ok": true
+    },
+    {
+      "name": "Forced March bestätigt Bewegung und Erschöpfung nur gewählter Kreaturen",
+      "ok": true
+    },
+    {
+      "name": "Keine externen Laufzeit-Abhängigkeiten",
+      "ok": true
+    },
+    {
+      "name": "Matrixverschiebung bleibt bei 1–100 ohne Überschneidungen",
+      "ok": true
+    },
+    {
+      "name": "Custom-Matrix mit Hostile-Endwert wird aktiviert",
+      "ok": true
+    },
+    {
+      "name": "Schreibfehler rollt angefangene Speichertransaktion zurück",
+      "ok": true
+    },
+    {
+      "name": "Ungültiger zweiter Import speichert auch ersten nicht",
+      "ok": true
+    },
+    {
+      "name": "Legacy-JSON lässt sich über echten Importhandler laden",
+      "ok": true
+    },
+    {
+      "name": "Negative Lagerbestände werden beim Laden abgefangen",
+      "ok": true
+    },
+    {
+      "name": "Leere Nachtwachen und Mitglieder führen nicht zum Absturz",
+      "ok": true
+    },
+    {
+      "name": "Forced March kann über sichtbare Schaltfläche abgebrochen werden",
+      "ok": true
+    },
+    {
+      "name": "Manuelle Versorgung und Long Rest verbrauchen nur einmal pro Tag",
+      "ok": true
+    },
+    {
+      "name": "Manuelle Versorgung heilt Erschöpfung beim anschließenden Long Rest nicht doppelt",
+      "ok": true
+    },
+    {
+      "name": "Versorgungsmarkierung überlebt Reload",
+      "ok": true
+    },
+    {
+      "name": "Widerruf der Versorgung hebt die Tagessperre auf",
+      "ok": true
+    },
+    {
+      "name": "Widerruf überschreibt keine späteren Vorratsänderungen",
+      "ok": true
+    },
+    {
+      "name": "24 Meilen: kein Wurf; nächste Meile löst einen aus",
+      "ok": true
+    },
+    {
+      "name": "100 Meilen bei 10 ft lösen genau 4 Streckenwürfe aus",
+      "ok": true
+    },
+    {
+      "name": "100 Meilen bei 30 ft lösen genau 4 Streckenwürfe aus",
+      "ok": true
+    },
+    {
+      "name": "100 Meilen bei 60 ft lösen genau 4 Streckenwürfe aus",
+      "ok": true
+    },
+    {
+      "name": "100 Meilen bei 100 ft lösen genau 4 Streckenwürfe aus",
+      "ok": true
+    },
+    {
+      "name": "100 Meilen bei 300 ft lösen genau 4 Streckenwürfe aus",
+      "ok": true
+    },
+    {
+      "name": "100 einzelne Stunden und Sammelreisen haben gleiche Wurfzahl",
+      "ok": true
+    },
+    {
+      "name": "Mehrere Würfe einer schnellen Reise gehen nicht verloren",
+      "ok": true
+    },
+    {
+      "name": "Feindliche Begegnung stoppt exakt bei 25 Meilen",
+      "ok": true
+    },
+    {
+      "name": "Offene Begegnung blockiert Reise Nachtwurf und Tageswechsel",
+      "ok": true
+    },
+    {
+      "name": "Begegnung und Eingaben überleben Neuladen",
+      "ok": true
+    },
+    {
+      "name": "Deaktivierte Automatik pausiert ohne Nachholwürfe",
+      "ok": true
+    },
+    {
+      "name": "Intervall kann auf 24 Meilen eingestellt werden",
+      "ok": true
+    },
+    {
+      "name": "Manueller Wurf verändert Restmeilen nicht",
+      "ok": true
+    },
+    {
+      "name": "Alte Spielstände starten bei 25 Meilen ohne rückwirkende Würfe",
+      "ok": true
+    },
+    {
+      "name": "Negative und unendliche Reisewerte werden normalisiert",
+      "ok": true
+    },
+    {
+      "name": "Ungültigen Import abweisen: {\"creatures\":{}}",
+      "ok": true
+    },
+    {
+      "name": "Ungültigen Import abweisen: {\"matrix\":{\"day\":null}}",
+      "ok": true
+    },
+    {
+      "name": "Ungültigen Import abweisen: {\"matrix\":{\"day\":{\"Straße\":{\"hostile\":[3,1]}}}}",
+      "ok": true
+    },
+    {
+      "name": "Ungültigen Import abweisen: {\"settings\":{\"terrain\":\"invalid\"}}",
+      "ok": true
+    },
+    {
+      "name": "Ungültigen Import abweisen: {\"journey\":{\"baseSpeed\":-1}}",
+      "ok": true
+    },
+    {
+      "name": "Ungültigen Import abweisen: {\"schemaVersion\":999,\"settings\":{}}",
+      "ok": true
+    },
+    {
+      "name": "Import einer gültigen alten Datei ergänzt neue Felder",
+      "ok": true
+    },
+    {
+      "name": "D100-Matrixgrenzen klassifizieren alle Werte eindeutig",
+      "ok": true
+    },
+    {
+      "name": "Tempo-Rundung verliert bei hoher Geschwindigkeit keine Strecke",
+      "ok": true
+    },
+    {
+      "name": "500 Logeinträge begrenzen den Speicherbedarf",
+      "ok": true
+    }
+  ]
+}

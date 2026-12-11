@@ -1,0 +1,16 @@
+{
+  "version": "1.1.0",
+  "date": "2026-12-11",
+  "previousCommit": "a280b6e0c493c51cf2ca776e849ca495d8a38c84",
+  "backupBranch": "backup/2026-12-11-vor-streckenregel",
+  "automaticTests": 69,
+  "failed": 0,
+  "runtimeFiles": {
+    "index.html": "1a5cb1e59a1886a5ff2cb28bc875c4599df81fcb5b0be3277b71438bf0dc8a5a",
+    "styles.css": "178a2b9bd9fdb52fb25c47177228ecd47d6f02477daf9040bd3217882e02e1de",
+    "vendor/react-dom-LICENSE.txt": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+    "vendor/react-dom.production.min.js": "35f4f974f4b2bcd44da73963347f8952e341f83909e4498227d4e26b98f66f0d",
+    "vendor/react-LICENSE.txt": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+    "vendor/react.production.min.js": "d949f1c3687aedadcedac85261865f29b17cd273997e7f6b2bfc53b2f9d4c4dd"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "overland-travel-manager",
+  "version": "1.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tailwindcss -c tailwind.config.cjs -i src/styles.css -o styles.css --minify",
+    "test": "node tests/verify.cjs",
+    "serve": "node scripts/serve.cjs 8768"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}
